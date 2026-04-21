@@ -1,0 +1,852 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SDN Packet Logger</title>
+<style>
+  /* ── Root theme variables ── */
+  :root {
+    --bg:      #f4f6f8;
+    --panel:   #ffffff;
+    --border:  #c8d0d8;
+    --accent:  #1a3a5c;   /* deep navy */
+    --accent2: #bf360c;   /* clear-button orange */
+    --green:   #2e7d32;   /* FORWARD / capturing */
+    --red:     #c62828;   /* DROP */
+    --yellow:  #e65100;   /* REDIRECT */
+    --text:    #1c2733;
+    --muted:   #5a6a7a;
+    --purple:  #6a1b9a;   /* server.py */
+    --teal:    #00695c;   /* simulator.py */
+    --amber:   #bf360c;   /* shared lists */
+    --blue:    #1565c0;   /* browser */
+  }
+
+  /* ── Global reset ── */
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+    font-size: 13px;
+    min-height: 100vh;
+  }
+
+  /* ════════════════════════════════
+     HEADER
+  ════════════════════════════════ */
+  header {
+    background: var(--accent);
+    border-bottom: 2px solid #0d2440;
+    padding: 11px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .logo {
+    font-family: Georgia, 'Times New Roman', serif;
+    font-weight: bold;
+    font-size: 18px;
+    color: #ffffff;
+    letter-spacing: 0.5px;
+  }
+  .logo .subtitle {
+    font-size: 11px;
+    color: rgba(255,255,255,0.6);
+    font-family: system-ui, sans-serif;
+    font-weight: normal;
+    margin-top: 2px;
+    letter-spacing: 0;
+  }
+  .badge {
+    font-size: 11px;
+    color: rgba(255,255,255,0.75);
+    text-align: right;
+    font-family: system-ui, sans-serif;
+    line-height: 1.7;
+  }
+  .badge strong { color: #ffffff; font-size: 12px; }
+
+  /* ════════════════════════════════
+     CONTROLS BAR (always visible)
+  ════════════════════════════════ */
+  .controls {
+    display: flex;
+    gap: 8px;
+    padding: 9px 20px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    align-items: center;
+    flex-wrap: wrap;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+  }
+  button {
+    font-family: system-ui, sans-serif;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 16px;
+    border: 1px solid;
+    border-radius: 3px;
+    cursor: pointer;
+    letter-spacing: 0.2px;
+    transition: background .12s;
+  }
+  #btn-start { background: #e8f5e9; border-color: #2e7d32; color: #1b5e20; }
+  #btn-start:hover { background: #c8e6c9; }
+  #btn-stop  { background: #ffebee; border-color: #c62828; color: #b71c1c; }
+  #btn-stop:hover  { background: #ffcdd2; }
+  #btn-clear { background: #fff3e0; border-color: #e65100; color: #bf360c; }
+  #btn-clear:hover { background: #ffe0b2; }
+
+  .status-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: #9e9e9e;
+    display: inline-block;
+    margin-right: 6px;
+  }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+  .status-dot.active { background: var(--green); animation: pulse 1s infinite; }
+
+  /* ════════════════════════════════
+     STATS BAR (always visible)
+  ════════════════════════════════ */
+  .stats-bar {
+    display: flex;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    overflow-x: auto;
+  }
+  .stat {
+    padding: 7px 20px;
+    border-right: 1px solid var(--border);
+    white-space: nowrap;
+    text-align: center;
+    min-width: 72px;
+  }
+  .stat-label { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: 0.4px; font-weight: 600; }
+  .stat-value { color: var(--accent); font-size: 18px; font-weight: 700; }
+
+  /* ════════════════════════════════
+     TAB NAV
+  ════════════════════════════════ */
+  .tab-nav {
+    display: flex;
+    background: var(--panel);
+    border-bottom: 2px solid var(--border);
+  }
+  .tab {
+    padding: 9px 22px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    margin-bottom: -2px;
+    transition: color .15s, border-color .15s;
+    letter-spacing: 0.2px;
+  }
+  .tab:hover { color: var(--accent); }
+  .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+  /* ════════════════════════════════
+     VIEWS (tab switching)
+  ════════════════════════════════ */
+  .view { display: none; }
+  .view.active { display: block; }
+
+  /* ════════════════════════════════
+     ARCHITECTURE EXPLAINER VIEW
+  ════════════════════════════════ */
+  .arch-wrap { padding: 20px 24px 32px; max-width: 980px; }
+
+  .arch-title {
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: 17px;
+    font-weight: bold;
+    color: var(--accent);
+    margin-bottom: 3px;
+  }
+  .arch-sub { color: var(--muted); font-size: 12px; margin-bottom: 16px; }
+
+  /* SVG diagram container */
+  .diagram-box {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 20px 16px 14px;
+    margin-bottom: 16px;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.07);
+  }
+
+  /* Flow animation on SVG paths */
+  @keyframes flow { to { stroke-dashoffset: -24; } }
+  .flow-line {
+    stroke-dasharray: 6 6;
+    animation: flow 1.2s linear infinite;
+  }
+  .flow-line.paused { animation-play-state: paused; }
+
+  /* Detail panel shown on box click */
+  .detail-panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--accent);
+    border-radius: 3px;
+    padding: 12px 16px;
+    font-size: 12px;
+    color: var(--text);
+    line-height: 1.85;
+    margin-bottom: 16px;
+    min-height: 52px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+  }
+  .detail-panel code {
+    background: #e8eef4;
+    color: var(--accent);
+    padding: 1px 5px;
+    border-radius: 2px;
+    font-family: 'Courier New', Courier, monospace;
+    font-size: 11px;
+  }
+
+  /* ── Component cards (colour-coded) ── */
+  .comp-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+  .comp-card {
+    background: var(--panel);
+    border-radius: 3px;
+    padding: 12px 14px;
+    cursor: pointer;
+    border: 1px solid var(--border);
+    box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+    transition: box-shadow .15s, transform .1s;
+  }
+  .comp-card:hover { transform: translateY(-2px); box-shadow: 0 4px 10px rgba(0,0,0,0.11); }
+  .comp-card.gray   { border-top: 3px solid var(--muted); }
+  .comp-card.purple { border-top: 3px solid var(--purple); }
+  .comp-card.teal   { border-top: 3px solid var(--teal); }
+  .comp-card.amber  { border-top: 3px solid var(--amber); }
+  .comp-card.blue   { border-top: 3px solid var(--blue); }
+  .comp-card-name { font-size: 12px; font-weight: 700; margin-bottom: 4px; font-family: 'Courier New', Courier, monospace; }
+  .comp-card.gray   .comp-card-name { color: var(--muted); }
+  .comp-card.purple .comp-card-name { color: var(--purple); }
+  .comp-card.teal   .comp-card-name { color: var(--teal); }
+  .comp-card.amber  .comp-card-name { color: var(--amber); }
+  .comp-card.blue   .comp-card-name { color: var(--blue); }
+  .comp-card-desc { font-size: 11px; color: var(--muted); }
+
+  /* ── Live simulation mini-log ── */
+  .sim-controls {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 10px;
+  }
+  .sim-btn {
+    font-family: system-ui, sans-serif;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 6px 16px;
+    border: 1px solid var(--green);
+    background: #e8f5e9;
+    color: #1b5e20;
+    border-radius: 3px;
+    cursor: pointer;
+    letter-spacing: 0.2px;
+    transition: background .12s;
+  }
+  .sim-btn:hover { background: #c8e6c9; }
+  .sim-btn.running { border-color: var(--red); color: var(--red); background: #ffebee; }
+
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.3} }
+  .live-dot {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: #9e9e9e;
+    display: inline-block;
+  }
+  .live-dot.on {
+    background: var(--green);
+    animation: blink 1s ease-in-out infinite;
+  }
+
+  .mini-log {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    overflow: hidden;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+  }
+  .mini-log-head {
+    display: grid;
+    grid-template-columns: 44px 110px 110px 70px 90px 70px;
+    padding: 5px 12px;
+    background: #e8eef4;
+    font-size: 10px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: .5px;
+    border-bottom: 1px solid var(--border);
+    font-weight: 600;
+  }
+  .mini-log-rows { max-height: 200px; overflow: hidden; }
+
+  @keyframes slide-in { from{opacity:0;transform:translateY(-8px)} to{opacity:1;transform:translateY(0)} }
+  .log-row {
+    display: grid;
+    grid-template-columns: 44px 110px 110px 70px 90px 70px;
+    padding: 5px 12px;
+    font-size: 11px;
+    font-family: 'Courier New', Courier, monospace;
+    border-bottom: 1px solid #eef0f2;
+    animation: slide-in .25s ease forwards;
+  }
+  .log-row:nth-child(even) { background: #f9fafb; }
+
+  /* ── Flow steps explainer ── */
+  .flow-steps {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 0;
+    margin-top: 16px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    overflow: hidden;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+  }
+  .flow-step {
+    padding: 12px 10px;
+    border-right: 1px solid var(--border);
+    text-align: center;
+    background: var(--panel);
+  }
+  .flow-step:last-child { border-right: none; }
+  .flow-step:nth-child(even) { background: #f9fafb; }
+  .flow-step-num {
+    font-size: 20px;
+    font-family: Georgia, serif;
+    font-weight: bold;
+    color: var(--accent);
+    display: block;
+    margin-bottom: 4px;
+  }
+  .flow-step-label { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; font-weight: 600; }
+  .flow-step-desc { font-size: 10px; color: var(--text); margin-top: 4px; line-height: 1.55; }
+
+  /* ════════════════════════════════
+     LOGGER VIEW — two-pane tables
+  ════════════════════════════════ */
+  .main {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0;
+    height: calc(100vh - 196px); /* header+controls+stats+tabs */
+  }
+  .pane {
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border-right: 1px solid var(--border);
+  }
+  .pane:last-child { border-right: none; }
+  .pane-title {
+    background: var(--accent);
+    padding: 8px 14px;
+    color: #ffffff;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    border-bottom: 1px solid #0d2440;
+    flex-shrink: 0;
+  }
+  .table-wrap { overflow-y: auto; flex: 1; background: var(--panel); }
+  table { width: 100%; border-collapse: collapse; }
+  thead th {
+    background: #e8eef4;
+    color: var(--muted);
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    padding: 6px 8px;
+    text-align: left;
+    position: sticky;
+    top: 0;
+    border-bottom: 1px solid var(--border);
+    letter-spacing: 0.3px;
+  }
+  tbody tr { border-bottom: 1px solid #eef0f2; }
+  tbody tr:nth-child(even) { background: #f9fafb; }
+  tbody tr:hover { background: #dce8f5; }
+  tbody td { padding: 5px 8px; font-size: 11px; font-family: 'Courier New', Courier, monospace; }
+
+  /* ── Protocol badges — solid color + white text ── */
+  .proto-badge {
+    display: inline-block;
+    padding: 2px 7px;
+    border-radius: 2px;
+    font-size: 10px;
+    font-weight: 700;
+    color: #ffffff;
+    font-family: system-ui, sans-serif;
+    letter-spacing: 0.3px;
+  }
+  .TCP   { background: #1a3a5c; }
+  .UDP   { background: #2e7d32; }
+  .ICMP  { background: #e65100; }
+  .ARP   { background: #6a1b9a; }
+  .HTTP  { background: #ad1457; }
+  .DNS   { background: #00695c; }
+  .HTTPS { background: #1b5e20; }
+  .FTP   { background: #827717; }
+
+  .action-FORWARD  { color: var(--green); font-weight: 700; }
+  .action-DROP     { color: var(--red);   font-weight: 700; }
+  .action-REDIRECT { color: var(--yellow);font-weight: 700; }
+
+  .empty { color: var(--muted); padding: 24px; text-align: center; font-size: 12px; font-family: system-ui; }
+
+  /* scrollbar */
+  ::-webkit-scrollbar { width: 5px; height: 5px; }
+  ::-webkit-scrollbar-track { background: #eef0f2; }
+  ::-webkit-scrollbar-thumb { background: #b0bcc8; border-radius: 3px; }
+</style>
+</head>
+<body>
+
+<!-- ══ HEADER ══ -->
+<header>
+  <div class="logo">
+    SDN Packet Logger
+    <div class="subtitle">Software Defined Networking — Packet Capture &amp; Flow Analysis</div>
+  </div>
+  <div class="badge">
+    <strong>PES2UG24CS464</strong><br>
+    SHAURYA ISHAN · Project #5
+  </div>
+</header>
+
+<!-- ══ CONTROLS (always visible) ══ -->
+<div class="controls">
+  <button id="btn-start" onclick="startCapture()">▶ Start Capture</button>
+  <button id="btn-stop"  onclick="stopCapture()">■ Stop</button>
+  <button id="btn-clear" onclick="clearLogs()">✕ Clear</button>
+  <span style="margin-left: 10px">
+    <span class="status-dot" id="dot"></span>
+    <span id="status-text" style="color: var(--muted); font-size: 12px;">Idle</span>
+  </span>
+</div>
+
+<!-- ══ STATS BAR (always visible) ══ -->
+<div class="stats-bar">
+  <div class="stat"><div class="stat-label">Packets</div><div class="stat-value" id="s-total">0</div></div>
+  <div class="stat"><div class="stat-label">TCP</div><div class="stat-value" id="s-tcp">0</div></div>
+  <div class="stat"><div class="stat-label">UDP</div><div class="stat-value" id="s-udp">0</div></div>
+  <div class="stat"><div class="stat-label">ICMP</div><div class="stat-value" id="s-icmp">0</div></div>
+  <div class="stat"><div class="stat-label">Forwarded</div><div class="stat-value" id="s-fwd" style="color:var(--green)">0</div></div>
+  <div class="stat"><div class="stat-label">Dropped</div><div class="stat-value" id="s-drop" style="color:var(--red)">0</div></div>
+</div>
+
+<!-- ══ TAB NAV ══ -->
+<div class="tab-nav">
+  <div class="tab active" onclick="switchTab('arch')">How it works</div>
+  <div class="tab" onclick="switchTab('logger')">Live Logger</div>
+</div>
+
+<!-- ════════════════════════════════════════
+     VIEW 1 — ARCHITECTURE EXPLAINER
+════════════════════════════════════════ -->
+<div id="view-arch" class="view active">
+<div class="arch-wrap">
+
+  <div class="arch-title">SDN Packet Logger — System Architecture</div>
+  <div class="arch-sub">Click any component card to see a detailed explanation. Start the simulation to observe data flowing through the system.</div>
+
+  <!-- Component cards (clickable) -->
+  <div class="comp-cards">
+    <div class="comp-card gray"   onclick="explain('main')">
+      <div class="comp-card-name">main.py</div>
+      <div class="comp-card-desc">Entry point. Starts server.</div>
+    </div>
+    <div class="comp-card purple" onclick="explain('server')">
+      <div class="comp-card-name">server.py</div>
+      <div class="comp-card-desc">HTTP routes + request handler.</div>
+    </div>
+    <div class="comp-card teal"   onclick="explain('sim')">
+      <div class="comp-card-name">simulator.py</div>
+      <div class="comp-card-desc">Background thread. Generates data.</div>
+    </div>
+    <div class="comp-card amber"  onclick="explain('lists')">
+      <div class="comp-card-name">Shared lists</div>
+      <div class="comp-card-desc">packet_log[ ] + events[ ] in RAM.</div>
+    </div>
+    <div class="comp-card blue"   onclick="explain('browser')">
+      <div class="comp-card-name">index.html</div>
+      <div class="comp-card-desc">Polls /data every 800ms.</div>
+    </div>
+  </div>
+
+  <!-- Detail panel -->
+  <div class="detail-panel" id="detail-panel">
+    Click any component card above to see a detailed explanation.
+  </div>
+
+  <!-- Architecture SVG diagram -->
+  <div class="diagram-box">
+    <svg width="100%" viewBox="0 0 680 290" role="img">
+      <title>SDN Packet Logger data flow</title>
+      <desc>main.py starts server.py, which spawns simulator.py as a background thread. Simulator writes to shared packet_log and controller_events lists. Server reads those lists at /data and returns JSON to index.html which polls every 800ms.</desc>
+      <defs>
+        <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </marker>
+      </defs>
+
+      <!-- main.py box -->
+      <g onclick="explain('main')" style="cursor:pointer">
+        <rect x="20" y="110" width="100" height="52" rx="4" fill="#f0f4f8" stroke="#5a6a7a" stroke-width="1"/>
+        <text font-family="'Courier New',Courier,monospace" font-size="12" fill="#5a6a7a"  x="70" y="132" text-anchor="middle" dominant-baseline="central">main.py</text>
+        <text font-family="'Courier New',Courier,monospace" font-size="10" fill="#8a9aaa" x="70" y="150" text-anchor="middle" dominant-baseline="central">starts server</text>
+      </g>
+
+      <!-- arrow main → server -->
+      <line class="flow-line" x1="121" y1="136" x2="175" y2="136" stroke="#5a6a7a" stroke-width="1.5" marker-end="url(#arr)" fill="none"/>
+
+      <!-- server.py box -->
+      <g onclick="explain('server')" style="cursor:pointer">
+        <rect x="177" y="96" width="120" height="80" rx="4" fill="#f3e5f5" stroke="#6a1b9a" stroke-width="1"/>
+        <text font-family="'Courier New',Courier,monospace" font-size="12" fill="#6a1b9a" x="237" y="120" text-anchor="middle" dominant-baseline="central">server.py</text>
+        <text font-family="'Courier New',Courier,monospace" font-size="10" fill="#9c4dcc" x="237" y="138" text-anchor="middle" dominant-baseline="central">/start /stop</text>
+        <text font-family="'Courier New',Courier,monospace" font-size="10" fill="#9c4dcc" x="237" y="154" text-anchor="middle" dominant-baseline="central">/data /clear</text>
+      </g>
+
+      <!-- arrow server → simulator (spawn) -->
+      <path class="flow-line" d="M300 116 L380 116 L380 96" stroke="#00695c" stroke-width="1.5" marker-end="url(#arr)" fill="none"/>
+      <text font-family="system-ui,sans-serif" font-size="9" fill="#00695c" x="340" y="110" text-anchor="middle">spawn thread</text>
+
+      <!-- simulator.py box -->
+      <g onclick="explain('sim')" style="cursor:pointer">
+        <rect x="340" y="30" width="140" height="80" rx="4" fill="#e0f2f1" stroke="#00695c" stroke-width="1"/>
+        <text font-family="'Courier New',Courier,monospace" font-size="12" fill="#00695c"  x="410" y="54" text-anchor="middle" dominant-baseline="central">simulator.py</text>
+        <text font-family="'Courier New',Courier,monospace" font-size="10" fill="#26a69a" x="410" y="72" text-anchor="middle" dominant-baseline="central">generate_packet()</text>
+        <text font-family="'Courier New',Courier,monospace" font-size="10" fill="#26a69a" x="410" y="88" text-anchor="middle" dominant-baseline="central">capture_loop()</text>
+      </g>
+
+      <!-- arrow simulator → lists -->
+      <line class="flow-line" x1="410" y1="110" x2="410" y2="168" stroke="#bf360c" stroke-width="1.5" marker-end="url(#arr)" fill="none"/>
+      <text font-family="system-ui,sans-serif" font-size="9" fill="#bf360c" x="436" y="142" dominant-baseline="central">lock.write()</text>
+
+      <!-- shared lists box -->
+      <g onclick="explain('lists')" style="cursor:pointer">
+        <rect x="320" y="170" width="180" height="52" rx="4" fill="#fff3e0" stroke="#bf360c" stroke-width="1"/>
+        <text font-family="'Courier New',Courier,monospace" font-size="12" fill="#bf360c" x="410" y="192" text-anchor="middle" dominant-baseline="central">packet_log[ ]</text>
+        <text font-family="'Courier New',Courier,monospace" font-size="10" fill="#e64a19" x="410" y="210" text-anchor="middle" dominant-baseline="central">controller_events[ ]</text>
+      </g>
+
+      <!-- arrow lists → server (read) -->
+      <path class="flow-line" d="M320 196 L237 196 L237 176" stroke="#bf360c" stroke-width="1.5" marker-end="url(#arr)" fill="none"/>
+      <text font-family="system-ui,sans-serif" font-size="9" fill="#bf360c" x="272" y="192" text-anchor="middle">lock.read()</text>
+
+      <!-- arrow server → browser (JSON) -->
+      <line class="flow-line" x1="177" y1="156" x2="130" y2="210" stroke="#1565c0" stroke-width="1.5" marker-end="url(#arr)" fill="none"/>
+      <text font-family="system-ui,sans-serif" font-size="9" fill="#1565c0" x="157" y="188" text-anchor="middle">JSON</text>
+
+      <!-- browser / index.html box -->
+      <g onclick="explain('browser')" style="cursor:pointer">
+        <rect x="20" y="212" width="120" height="52" rx="4" fill="#e3f2fd" stroke="#1565c0" stroke-width="1"/>
+        <text font-family="'Courier New',Courier,monospace" font-size="12" fill="#1565c0" x="80" y="232" text-anchor="middle" dominant-baseline="central">index.html</text>
+        <text font-family="'Courier New',Courier,monospace" font-size="10" fill="#1e88e5" x="80" y="250" text-anchor="middle" dominant-baseline="central">polls /data 800ms</text>
+      </g>
+    </svg>
+  </div>
+
+  <!-- Flow steps -->
+  <div class="flow-steps">
+    <div class="flow-step">
+      <span class="flow-step-num">1</span>
+      <div class="flow-step-label">Run</div>
+      <div class="flow-step-desc">python3 main.py<br>starts HTTPServer on port 8080</div>
+    </div>
+    <div class="flow-step">
+      <span class="flow-step-num">2</span>
+      <div class="flow-step-label">Start</div>
+      <div class="flow-step-desc">Browser hits /start — thread spawned running capture_loop()</div>
+    </div>
+    <div class="flow-step">
+      <span class="flow-step-num">3</span>
+      <div class="flow-step-label">Simulate</div>
+      <div class="flow-step-desc">Every 0.3–0.8s: generate packet + SDN decision → append to lists</div>
+    </div>
+    <div class="flow-step">
+      <span class="flow-step-num">4</span>
+      <div class="flow-step-label">Serve</div>
+      <div class="flow-step-desc">/data reads lists under lock_acquire(), serialises to JSON</div>
+    </div>
+    <div class="flow-step">
+      <span class="flow-step-num">5</span>
+      <div class="flow-step-label">Render</div>
+      <div class="flow-step-desc">Browser fetch() every 800ms redraws tables and counters</div>
+    </div>
+  </div>
+
+  <!-- Live simulation demo -->
+  <div style="margin-top: 20px;">
+    <div class="sim-controls">
+      <button class="sim-btn" id="sim-btn" onclick="toggleSim()">▶ Start demo</button>
+      <span class="live-dot" id="live-dot"></span>
+      <span style="color: var(--muted); font-size: 11px;" id="sim-status">Idle — this simulates what the logger does in RAM</span>
+    </div>
+    <div class="mini-log">
+      <div class="mini-log-head">
+        <span>#</span><span>src ip</span><span>dst ip</span><span>proto</span><span>action</span><span>switch</span>
+      </div>
+      <div class="mini-log-rows" id="mini-rows">
+        <div style="color: var(--muted); padding: 14px 12px; font-size: 11px; font-family: system-ui;">Start demo to see packets appear here</div>
+      </div>
+    </div>
+  </div>
+
+</div>
+</div>
+
+<!-- ════════════════════════════════════════
+     VIEW 2 — LIVE LOGGER
+════════════════════════════════════════ -->
+<div id="view-logger" class="view">
+  <div class="main">
+    <div class="pane">
+      <div class="pane-title">Packet Headers — Network Traffic</div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr>
+            <th>#</th><th>Time</th><th>Src IP</th><th>Dst IP</th>
+            <th>Proto</th><th>Size</th><th>Port</th><th>TTL</th><th>Flags</th>
+          </tr></thead>
+          <tbody id="packet-tbody">
+            <tr><td colspan="9" class="empty">— Waiting for capture —</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="pane">
+      <div class="pane-title">SDN Controller Events</div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr>
+            <th>#</th><th>Time</th><th>Switch</th><th>Proto</th>
+            <th>Action</th><th>Port</th><th>Rule Applied</th>
+          </tr></thead>
+          <tbody id="event-tbody">
+            <tr><td colspan="7" class="empty">— Controller idle —</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════
+     JAVASCRIPT
+════════════════════════════════════════ -->
+<script>
+// ── Tab switching ──────────────────────────────────
+function switchTab(name) {
+  document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));  // hide all views
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));   // deactivate all tabs
+  document.getElementById('view-' + name).classList.add('active');               // show selected view
+  event.currentTarget.classList.add('active');                                    // activate clicked tab
+}
+
+// ── Component detail explanations ─────────────────
+const DETAILS = {
+  main:
+    '<strong style="color:var(--muted)">main.py</strong> — the ignition key. ' +
+    'Creates <code>HTTPServer(("0.0.0.0", 8080), Handler)</code> and calls <code>.serve_forever()</code>. ' +
+    'That single call blocks and handles all incoming browser requests. Nothing else lives here.',
+
+  server:
+    '<strong style="color:var(--purple)">server.py</strong> — the waiter/router. ' +
+    'Contains the <code>Handler</code> class with a <code>do_GET()</code> method. ' +
+    'Routes: <code>/start</code> → spawns capture thread · <code>/stop</code> → sets <code>logging_active=False</code> · ' +
+    '<code>/data</code> → serialises both lists as JSON · <code>/clear</code> → empties lists.',
+
+  sim:
+    '<strong style="color:var(--teal)">simulator.py</strong> — the engine. ' +
+    '<code>generate_packet()</code> picks random src/dst IP, protocol, size, TTL, flags. ' +
+    '<code>sdn_event(pkt)</code> assigns a switch + action (FORWARD 60%, DROP 20%, REDIRECT 20%). ' +
+    '<code>capture_loop()</code> runs both in a <code>while logging_active</code> loop, sleeping 0.3–0.8s between packets.',
+
+  lists:
+    '<strong style="color:var(--amber)">packet_log[ ] &amp; controller_events[ ]</strong> — plain Python lists sitting in RAM. ' +
+    'The simulator thread <em>writes</em> to them; the server thread <em>reads</em> from them. ' +
+    'Both operations are wrapped in <code>log_lock.acquire()</code> (a threading.Lock) to prevent simultaneous access which would corrupt data.',
+
+  browser:
+    '<strong style="color:var(--blue)">index.html</strong> — the screen. ' +
+    'Calls <code>fetch("/data")</code> every 800ms via <code>setInterval</code>. ' +
+    'Gets JSON, runs <code>renderPackets()</code> to redraw the left table, <code>renderEvents()</code> for the right table, ' +
+    'and <code>renderStats()</code> to update the counters at the top.',
+};
+
+function explain(key) {
+  document.getElementById('detail-panel').innerHTML = DETAILS[key];  // inject HTML explanation
+}
+
+// ── Architecture demo simulation ──────────────────
+const PROTO   = ["TCP","UDP","ICMP","ARP","HTTP","DNS","HTTPS","FTP"];
+const HOSTS   = ["10.0.0.1","10.0.0.2","192.168.1.10","172.16.0.5"];
+const ACTIONS = ["FORWARD","FORWARD","FORWARD","DROP","REDIRECT"];
+
+// colour maps for protocol and action labels
+const P_CLR = {TCP:"#00d4ff",UDP:"#00ff88",ICMP:"#ffd700",ARP:"#c864ff",HTTP:"#ff6b35",DNS:"#64c8ff",HTTPS:"#00ffb4",FTP:"#ffc800"};
+const A_CLR = {FORWARD:"#00ff88",DROP:"#ff3860",REDIRECT:"#ffd700"};
+
+let simRunning = false, simTimer = null, simCount = 0;
+
+function toggleSim() {
+  simRunning = !simRunning;
+  const btn = document.getElementById('sim-btn');
+  const dot = document.getElementById('live-dot');
+  const status = document.getElementById('sim-status');
+
+  if (simRunning) {
+    btn.textContent = '■ Stop demo';
+    btn.classList.add('running');
+    dot.classList.add('on');
+    status.textContent = 'Generating packets — same logic as the real logger...';
+    document.querySelectorAll('.flow-line').forEach(l => l.classList.remove('paused'));  // animate arrows
+    simTimer = setInterval(addDemoRow, 700);   // add a row every 700ms
+  } else {
+    btn.textContent = '▶ Start demo';
+    btn.classList.remove('running');
+    dot.classList.remove('on');
+    status.textContent = 'Idle';
+    document.querySelectorAll('.flow-line').forEach(l => l.classList.add('paused'));    // pause arrows
+    clearInterval(simTimer);
+  }
+}
+
+function addDemoRow() {
+  simCount++;
+  const src    = HOSTS[Math.floor(Math.random() * HOSTS.length)];
+  const dst    = HOSTS.filter(h => h !== src)[Math.floor(Math.random() * 3)];
+  const proto  = PROTO[Math.floor(Math.random() * PROTO.length)];
+  const action = ACTIONS[Math.floor(Math.random() * ACTIONS.length)];
+  const sw     = 'sw' + (Math.floor(Math.random() * 4) + 1);
+
+  const container = document.getElementById('mini-rows');
+
+  // remove placeholder text on first row
+  if (simCount === 1) container.innerHTML = '';
+
+  const row = document.createElement('div');
+  row.className = 'log-row';
+  row.innerHTML =
+    `<span style="color:var(--muted)">${simCount}</span>` +
+    `<span>${src}</span>` +
+    `<span>${dst}</span>` +
+    `<span style="color:${P_CLR[proto]};font-weight:bold">${proto}</span>` +
+    `<span style="color:${A_CLR[action]};font-weight:bold">${action}</span>` +
+    `<span style="color:var(--accent)">${sw}</span>`;
+
+  container.insertBefore(row, container.firstChild);              // newest row at top
+  if (container.children.length > 9) container.removeChild(container.lastChild);  // keep max 9 rows
+}
+
+// pause flow arrows on load (start paused)
+window.addEventListener('load', () => {
+  document.querySelectorAll('.flow-line').forEach(l => l.classList.add('paused'));
+});
+
+// ── Live Logger (calls Python backend) ────────────
+let pollInterval = null;
+
+function startCapture() {
+  fetch('/start').then(() => {
+    document.getElementById('dot').classList.add('active');
+    document.getElementById('status-text').style.color = 'var(--green)';
+    document.getElementById('status-text').textContent = 'Capturing...';
+    if (!pollInterval) pollInterval = setInterval(fetchData, 800);  // poll every 800ms
+  });
+}
+
+function stopCapture() {
+  fetch('/stop').then(() => {
+    document.getElementById('dot').classList.remove('active');
+    document.getElementById('status-text').style.color = 'var(--muted)';
+    document.getElementById('status-text').textContent = 'Stopped';
+    clearInterval(pollInterval);
+    pollInterval = null;
+    fetchData();  // final fetch to show last state
+  });
+}
+
+function clearLogs() {
+  fetch('/clear').then(() => {
+    document.getElementById('packet-tbody').innerHTML = '<tr><td colspan="9" class="empty">— Cleared —</td></tr>';
+    document.getElementById('event-tbody').innerHTML  = '<tr><td colspan="7" class="empty">— Cleared —</td></tr>';
+    ['s-total','s-tcp','s-udp','s-icmp','s-fwd','s-drop'].forEach(id => {
+      document.getElementById(id).textContent = '0';  // reset all counters
+    });
+  });
+}
+
+function fetchData() {
+  fetch('/data').then(r => r.json()).then(data => {
+    renderPackets(data.packets);
+    renderEvents(data.events);
+    renderStats(data.packets, data.events);
+  });
+}
+
+function renderPackets(packets) {
+  if (!packets.length) return;
+  document.getElementById('packet-tbody').innerHTML = [...packets].reverse().map(p =>
+    `<tr>
+      <td style="color:var(--muted)">${p.id}</td>
+      <td style="color:var(--muted)">${p.timestamp}</td>
+      <td>${p.src_ip}</td>
+      <td>${p.dst_ip}</td>
+      <td><span class="proto-badge ${p.protocol}">${p.protocol}</span></td>
+      <td style="color:var(--muted)">${p.size}B</td>
+      <td>${p.dst_port || '—'}</td>
+      <td>${p.ttl}</td>
+      <td style="color:var(--muted)">${p.flags}</td>
+    </tr>`
+  ).join('');
+}
+
+function renderEvents(events) {
+  if (!events.length) return;
+  document.getElementById('event-tbody').innerHTML = [...events].reverse().map((e, i) =>
+    `<tr>
+      <td style="color:var(--muted)">${events.length - i}</td>
+      <td style="color:var(--muted)">${e.timestamp}</td>
+      <td style="color:var(--accent)">${e.switch}</td>
+      <td><span class="proto-badge ${e.protocol}">${e.protocol}</span></td>
+      <td class="action-${e.action}">${e.action}</td>
+      <td>${e.out_port}</td>
+      <td style="color:var(--muted);font-size:10px">${e.rule}</td>
+    </tr>`
+  ).join('');
+}
+
+function renderStats(packets, events) {
+  document.getElementById('s-total').textContent = packets.length;
+  document.getElementById('s-tcp').textContent   = packets.filter(p => p.protocol === 'TCP').length;
+  document.getElementById('s-udp').textContent   = packets.filter(p => p.protocol === 'UDP').length;
+  document.getElementById('s-icmp').textContent  = packets.filter(p => p.protocol === 'ICMP').length;
+  document.getElementById('s-fwd').textContent   = events.filter(e => e.action === 'FORWARD').length;
+  document.getElementById('s-drop').textContent  = events.filter(e => e.action === 'DROP').length;
+}
+</script>
+</body>
+</html>
